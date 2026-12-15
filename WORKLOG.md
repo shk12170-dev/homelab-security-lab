@@ -54,10 +54,20 @@
 - 대시보드 접속 실패(`Connection refused`) → 이전에 `docker compose stop`으로 멈춰 둔 것이 원인, `up -d`로 재시작
 - 터미널에 이전 출력까지 붙여넣어 `command not found` 발생 → `$` 뒤의 명령만 입력하도록 수정
 
+## 2026-12-15 · Wazuh 비밀번호 변경
+**한 일**
+- 로그아웃 후 무작위 20자리 비밀번호 생성, 해시를 만들어 `internal_users.yml`과 `docker-compose.yml`에 반영
+- 컨테이너 재시작 후 `securityadmin.sh`로 적용 (`Done with success`)
+- 새 비밀번호로 로그인 성공, 옛 기본 비밀번호는 거부되는 것 확인
+- 임시 파일과 옛 설정 백업 삭제(`shred`), `docker-compose.yml` 권한 `600`
+
+**문제와 해결**
+- 공식 절차가 한 번에 한 계정만 허용 → `admin`만 변경, `kibanaserver`·`wazuh-wui`는 다음으로 미룸
+
 ## 다음 할 일
 - [ ] README를 내 말로 다듬기
 - [ ] 시간대 설정 후 Zabbix 알림 시각 확인
-- [ ] Wazuh 기본 비밀번호 변경
+- [ ] Wazuh `kibanaserver`, `wazuh-wui` 비밀번호 변경
 - [ ] Wazuh 경보를 Discord로 전달
 - [ ] AI 로그 분석
 - [ ] Docker Desktop 데이터 점검 (C 드라이브 공간)
