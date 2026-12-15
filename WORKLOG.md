@@ -40,8 +40,24 @@
 - `origin` 주소 오류 → `git remote set-url`로 수정
 - 개인 이메일 노출 차단(GH007) → GitHub `noreply` 주소 사용
 
+## 2026-12-14~15 · Wazuh 침입 탐지
+**한 일**
+- 오래된 스냅샷(`K8s배포_Traefik차단완료`) 삭제로 C 드라이브 약 6GB 확보
+- 설치 전에 k3s와 Zabbix를 중지하고, VM을 끈 상태로 `Wazuh설치전` 스냅샷 저장
+- Wazuh 4.14.11(manager / indexer / dashboard)을 Docker Compose로 설치, 포트는 `127.0.0.1`로만 열기
+- SSH 터널로 대시보드 접속, 서버에 Wazuh Agent 설치 → `sec-lab` Active 확인
+- 존재하지 않는 계정 10개로 SSH 로그인을 시도해 규칙 5710 · 5712(무차별 대입) 탐지 확인
+- VM을 끈 상태로 `Wazuh탐지완료` 스냅샷 저장
+
+**문제와 해결**
+- 서버 디스크 100%(27GB/28GB)로 Wazuh 중단 → 컨테이너가 쓴 10.7GB 확인, 컨테이너와 불필요한 이미지 삭제, 취약점 탐지 비활성화 후 11GB 확보. 재시작 후 재발 없음
+- 대시보드 접속 실패(`Connection refused`) → 이전에 `docker compose stop`으로 멈춰 둔 것이 원인, `up -d`로 재시작
+- 터미널에 이전 출력까지 붙여넣어 `command not found` 발생 → `$` 뒤의 명령만 입력하도록 수정
+
 ## 다음 할 일
 - [ ] README를 내 말로 다듬기
-- [ ] 시간대 설정 후 알림 시각 확인
-- [ ] C 드라이브 공간 확보
-- [ ] Wazuh 침입 탐지, AI 로그 분석
+- [ ] 시간대 설정 후 Zabbix 알림 시각 확인
+- [ ] Wazuh 기본 비밀번호 변경
+- [ ] Wazuh 경보를 Discord로 전달
+- [ ] AI 로그 분석
+- [ ] Docker Desktop 데이터 점검 (C 드라이브 공간)

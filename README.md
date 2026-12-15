@@ -13,7 +13,9 @@ Windows 11 (호스트)
          ├─ Docker ── nginx 웹서버 컨테이너
          ├─ k3s (Kubernetes) ── Deployment (Pod 3개)
          ├─ Zabbix 7.0 (Docker Compose: server / web / PostgreSQL)
-         └─ Zabbix Agent ── CPU 경고 → Discord 알림
+         ├─ Zabbix Agent ── CPU 경고 → Discord 알림
+         └─ Wazuh 4.14 (Docker Compose: manager / indexer / dashboard)
+             └─ Wazuh Agent ── SSH 로그인 실패 등 로그 수집 → 경보
 ```
 
 | 영역 | 사용 기술 |
@@ -22,6 +24,7 @@ Windows 11 (호스트)
 | 컨테이너 | Docker, Dockerfile, Docker Compose |
 | 오케스트레이션 | k3s v1.37 |
 | 모니터링 | Zabbix 7.0, Discord 웹훅 |
+| 보안 이벤트 탐지 | Wazuh 4.14 (manager / indexer / dashboard / agent) |
 
 ## 1. 서버 구축과 SSH 하드닝
 
@@ -93,15 +96,63 @@ Zabbix 컨테이너 자신을 가리키므로, Docker 네트워크의 게이트�
 알림 본문의 시각이 UTC로 표시되어(실제와 9시간 차이) 서버 컨테이너에 `TZ=Asia/Seoul`을 추가했습니다.
 사고 분석에서는 로그 시간이 일치해야 하기 때문입니다.
 
+## 5. Wazuh: 보안 이벤트 탐지
+
+Zabbix가 서버의 **상태**(CPU 등)를 본다면, Wazuh는 **로그에서 공격 징후**를 찾습니다.
+공식 Docker Compose(single-node, 4.14.11)로 manager / indexer / dashboard를 올렸습니다.
+
+- 모든 포트를 `127.0.0.1`에만 열고, 대시보드는 SSH 터널(`-L 8443:127.0.0.1:443`)로 접속
+- 같은 서버에 Wazuh Agent(서버와 같은 4.14.11)를 설치해 `127.0.0.1:1514`로 연결
+- 이 실습에서는 디스크 때문에 취약점 탐지 기능을 껐습니다 (아래 참고)
+
+![Agent 연결 전](images/11-wazuh-dashboard-no-agent.png)
+![Agent 연결 후 (Active)](images/12-wazuh-agent-active.png)
+
+**문제 해결: 디스크 100%.** 설치 후 서버 디스크가 가득 차서(28GB 중 27GB 사용, 남은 공간 0) 대시보드 접속이 되지 않았습니다.
+
+| 단계 | 내용 |
+|---|---|
+| 발견 | 서버 `df -h /`가 100%. 볼륨은 1.1GB뿐인데 `/var/lib/containerd`가 19GB |
+| 원인 | `docker ps -s`로 보니 `wazuh.manager` 컨테이너 한 곳이 컨테이너 안쪽에 10.7GB를 기록. 기본으로 켜져 있는 취약점 탐지(CVE 데이터)가 원인으로 의심됨 |
+| 조치 | `docker compose down`(볼륨은 유지)으로 컨테이너 삭제, 쓰고 끝난 이미지 삭제, 설정에서 취약점 탐지를 `no`로 변경 후 재시작 |
+| 검증 | 사용량 27GB → 16GB(11GB 여유). 재시작 후 `wazuh.manager`의 쓰기 용량이 287kB로 유지됨 |
+
+원인을 코드 수준에서 완전히 증명하지는 못했고, 설정을 끈 뒤 재발하지 않음을 확인한 상태입니다.
+
+**탐지 검증:** 내 PC에서 존재하지 않는 계정 10개(`hacker1`~`hacker10`)로 SSH 로그인을 시도했습니다.
+비밀번호 로그인은 막아 두었으므로 모두 실패하는 것이 정상입니다.
+
+![SSH 로그인 시도](images/13-ssh-attack-simulation.png)
+
+서버 `auth.log`에 10건이 남았고, 출발지는 내 PC(`192.168.88.1`)로 기록되었습니다.
+
+![auth.log](images/14-ssh-authlog.png)
+
+Wazuh는 같은 시각에 규칙 **5710**(존재하지 않는 계정으로 로그인 시도)을 반복해서 탐지했고,
+관리자 권한(`sudo`) 사용도 규칙 5402로 기록했습니다.
+
+![Wazuh 이벤트](images/15-wazuh-events-5710.png)
+
+짧은 시간에 실패가 반복되자 규칙 **5712**(`sshd: brute force trying to get access to the system`)로
+묶어서 경보했고, 공격 출발지(`data.srcip`)와 대상 계정이 함께 기록되었습니다.
+
+![무차별 대입 경보](images/16-wazuh-brute-force-5712.png)
+
+대시보드는 한국 시간(16:11), 서버 로그는 UTC(07:11)로 표시되지만 같은 시각입니다.
+
 ## 배운 점
 
 - 방화벽 규칙만 확인해서는 부족하고, **외부에서 직접 접속해 검증**해야 한다.
 - 기본 설치에 포함된 서비스가 의도하지 않은 노출을 만들 수 있다.
 - 설정한 뒤에는 정상 동작과 차단 동작을 모두 확인해야 한다.
+- 도구를 하나 올릴 때마다 디스크·메모리 같은 **자원을 먼저 계산**해야 한다. 컨테이너 기능 하나가 디스크를 가득 채울 수 있다.
+- 로그를 모으는 것으로 끝나지 않고, **공격을 직접 재현해서 경보가 뜨는지** 확인해야 탐지가 동작한다고 말할 수 있다.
 
 ## 한계와 다음 계획
 
+- [x] Wazuh를 이용한 침입 탐지 (SSH 무차별 대입 탐지까지 확인)
+- [ ] Wazuh 기본 비밀번호 변경 (지금은 `127.0.0.1`로만 열려 있음)
+- [ ] Wazuh 경보를 Discord로 전달
+- [ ] AI를 활용한 로그 분석
 - [ ] Zabbix Agent 통신에 PSK 암호화 적용
 - [ ] 웹 서비스에 HTTPS 적용
-- [ ] Wazuh를 이용한 침입 탐지
-- [ ] AI를 활용한 로그 분석
