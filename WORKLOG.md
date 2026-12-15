@@ -64,10 +64,19 @@
 **문제와 해결**
 - 공식 절차가 한 번에 한 계정만 허용 → `admin`만 변경, `kibanaserver`·`wazuh-wui`는 다음으로 미룸
 
+## 2026-12-15 · Wazuh → Discord 연동 (진행 중)
+**한 일**
+- Discord 웹훅을 만들고, Wazuh의 Slack 연동 형식(웹훅 주소 끝에 `/slack`)으로 `<integration>` 설정 추가 (경보 Level 10 이상)
+- 웹훅 주소는 서버의 설정 파일(`wazuh_manager.conf`, 권한 `600`)에만 두고, 채팅·저장소에는 남기지 않음
+- 매니저 재시작 후 `wazuh-integratord` 실행 확인
+
+**문제 (미해결)**
+- 공격을 시뮬레이션했으나 Discord 알림이 오지 않음. 설정 반영 여부, `integrations.log`, Level 10 경보 생성 여부를 확인하는 중에 작업 종료
+
 ## 다음 할 일
+- [ ] Wazuh → Discord 알림 원인 확인 (`integrations.log`, 컨테이너 내 `ossec.conf` 반영 여부, 재시작 후 공격 재현 여부)
 - [ ] README를 내 말로 다듬기
 - [ ] 시간대 설정 후 Zabbix 알림 시각 확인
 - [ ] Wazuh `kibanaserver`, `wazuh-wui` 비밀번호 변경
-- [ ] Wazuh 경보를 Discord로 전달
 - [ ] AI 로그 분석
 - [ ] Docker Desktop 데이터 점검 (C 드라이브 공간)
