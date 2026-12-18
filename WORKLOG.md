@@ -73,10 +73,7 @@
 **문제 (미해결)**
 - 공격을 시뮬레이션했으나 Discord 알림이 오지 않음. 설정 반영 여부, `integrations.log`, Level 10 경보 생성 여부를 확인하는 중에 작업 종료
 
-## 다음 할 일
-- [ ] Wazuh → Discord 알림 원인 확인 (`integrations.log`, 컨테이너 내 `ossec.conf` 반영 여부, 재시작 후 공격 재현 여부)
-- [ ] README를 내 말로 다듬기
-- [ ] 시간대 설정 후 Zabbix 알림 시각 확인
-- [ ] Wazuh `kibanaserver`, `wazuh-wui` 비밀번호 변경
-- [ ] AI 로그 분석
-- [ ] Docker Desktop 데이터 점검 (C 드라이브 공간)
+## 남은 과제
+- [ ] Wazuh → Discord 알림 원인 확인: `integrations.log`, 컨테이너 안 `ossec.conf` 반영 여부, 재시작 후 공격 재현 여부 순으로 확인
+- [ ] Zabbix 서버에 시간대(`TZ=Asia/Seoul`)를 설정한 뒤 알림 시각이 한국 시간으로 오는지 확인
+- [ ] Wazuh `kibanaserver`, `wazuh-wui` 계정의 기본 비밀번호 변경 (`admin`은 완료)
