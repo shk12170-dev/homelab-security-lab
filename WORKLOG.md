@@ -98,6 +98,7 @@
 - 기본 파일 대신 Wazuh의 **커스텀 연동** 방식으로 변경: `slack`, `slack.py`를 `custom-discord`, `custom-discord.py`로 복사하고 185번 줄 수정, 파일 2개를 `docker-compose.yml`에 마운트, 설정의 연동 이름을 `custom-discord`로 변경
 - 매니저 컨테이너 재생성 후 SSH 무차별 대입을 재현 → 규칙 5712(Level 10) 경보가 Discord에 자동 도착, 공격을 한 번 더 실행해 반복 수신도 확인
 - `docker-compose.yml.bak`은 `shred`로 삭제하고, 쓰지 않는 `slack.py`도 삭제
+- VM을 재부팅한 뒤 공격을 다시 실행해 Discord 경보가 도착하는 것을 확인 (재시작 후에도 유지됨)
 - 커스텀 연동 파일 2개와 Discord 경보 캡처를 저장소에 추가 (웹훅 주소 포함 여부 검사: 없음)
 
 **문제와 해결**
@@ -106,7 +107,6 @@
 - 출력된 코드 줄을 명령어로 붙여넣어 `syntax error` 발생 → 명령어 블록만 복사
 
 ## 남은 과제
-- [ ] 재부팅 후에도 알림이 오는지 확인 (컨테이너 재생성은 확인함)
 - [ ] 저장소를 Public으로 전환하기 전에 캡처 17장을 눈으로 점검
 - [ ] Zabbix 서버에 시간대(`TZ=Asia/Seoul`)를 설정한 뒤 알림 시각이 한국 시간으로 오는지 확인
 - [ ] Wazuh `kibanaserver`, `wazuh-wui` 계정의 기본 비밀번호 변경 (`admin`은 완료)
