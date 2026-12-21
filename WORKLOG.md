@@ -122,6 +122,25 @@
 - VM 터미널에 PowerShell 명령을 입력해 `command not found`와 호스트 키 질문이 나옴 → 질문에 `yes`를 입력하지 않고 취소, 실행할 터미널을 구분
 - 분석 문서에 AI가 표시하지 않은 "확신 정도"를 적었던 것을 발견해서 삭제하고, 다음 요청문에 확신 정도를 적게 하는 항목을 추가
 
+## 2026-12-21 (오후) · Zabbix 시각 확인, PSK 적용, Wazuh 비밀번호 변경 중단
+**한 일**
+- Wazuh를 중지하고 Zabbix를 켜서 CPU 부하로 알림을 발생시킴. 발생(16:25:24)과 해제(16:30:24, 5분)가 **한국 시간**으로 Discord에 도착하는 것을 확인 (Zabbix 시각 항목 완료)
+- 켜자마자 `/etc/passwd has been changed`(Information) 알림이 옴 → 파일 수정 시각(12-15)과 계정 목록(`zabbix`, `wazuh`)을 확인해 오탐으로 판단. 원인은 Zabbix가 6일간 꺼져 있다가 처음 비교한 것으로 추정
+- **Zabbix Agent PSK 적용**: 키를 `/etc/zabbix/agent.psk`(소유자 `zabbix`, 권한 600)에 만들고 Agent는 `TLSConnect=psk`, `TLSAccept=psk`로 설정, 웹 호스트의 Encryption 탭에 같은 키 등록 (키 값은 저장소에 올리지 않음)
+- 적용 후 호스트 상태 ZBX 초록, 암호화 PSK 표시. 평문 접속을 시도하면 `zabbix_get`이 거절되고, Agent 로그에 `unencrypted connections are not allowed`가 남는 것을 확인
+- 작업 전 VM 스냅샷 `Zabbix시각확인완료`, 작업 후 `Zabbix_PSK완료` 저장
+- Wazuh `kibanaserver` 비밀번호 변경을 시작했으나 **미완료** (아래)
+
+**문제와 상태 (Wazuh `kibanaserver`)**
+- 인덱서 보안 설정은 `securityadmin`으로 반영해야 하는데, 처음엔 설정 폴더 경로(`opensearch-security`)와 인증서 경로(`config/certs`)를 잘못 지정해 실패
+- 해시 반영은 성공했지만 대시보드 로그인이 안 되고, 인덱서 로그에 `Authentication finally failed for kibanaserver`가 반복됨
+- 확인한 것: 예전 기본 비밀번호는 이미 막혔고, compose 값은 인덱서에서 401. 즉 해시와 compose의 비밀번호가 서로 다름
+- 한 비밀번호로 해시와 compose를 동시에 만드는 스크립트로 다시 반영했는데도 401. 원인 추정: `internal_users.yml`은 파일 하나를 마운트한 구조인데 `sed -i`가 파일을 새로 만들어, 실행 중인 컨테이너가 옛 파일을 계속 보고 있음 (아직 확인하지 못함. 컨테이너 재생성 후 확인 예정)
+- **현재 상태: 대시보드가 인덱서에 접속하지 못해 Wazuh 웹 화면이 열리지 않음.** 경보 수집과 Discord 알림은 매니저가 처리하므로 별개로 동작하는 것으로 보이나 확인하지 못함
+
 ## 남은 과제
-- [ ] Zabbix 서버에 시간대(`TZ=Asia/Seoul`)를 설정한 뒤 알림 시각이 한국 시간으로 오는지 확인
-- [ ] Wazuh `kibanaserver`, `wazuh-wui` 계정의 기본 비밀번호 변경 (`admin`은 완료)
+- [ ] Wazuh `kibanaserver` 마무리: 컨테이너 재생성 후 마운트 파일과 해시 일치 확인 → `securityadmin` 재실행 → 대시보드 로그인 확인
+- [ ] Wazuh `wazuh-wui`(API 계정) 비밀번호 변경
+- [ ] 웹 서비스 HTTPS (자체 서명 인증서)
+- [x] Zabbix 알림 시각(한국 시간) 확인
+- [x] Zabbix Agent PSK
