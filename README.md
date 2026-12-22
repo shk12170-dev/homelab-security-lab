@@ -11,7 +11,9 @@ VMware에 Ubuntu 서버를 직접 구축하고, Docker · Kubernetes · Zabbix �
 | Docker | ufw에서 막은 포트가 외부에서 접속됨 | `127.0.0.1`로 바인딩 | 외부 접속 시간 초과 |
 | Kubernetes | 허용한 적 없는 80 포트가 응답 | 기본 포함된 Traefik 비활성화 | 외부 접속 시간 초과 |
 | Zabbix | Agent 연결 실패, 알림 시각이 UTC | 주소를 `172.30.0.1`로 변경, 시간대 설정 | CPU 경고 발생·해제 알림 수신 |
+| Zabbix Agent | Agent와 서버가 암호화 없이 통신 | PSK(사전 공유 키) 암호화 적용 | 평문 접속은 거절, PSK 연결만 정상 |
 | Wazuh | 설치 후 서버 디스크 100% | 취약점 탐지 기능 비활성화 | 재시작 후 재발 없음 |
+| Wazuh 내부 계정 | `kibanaserver`, `wazuh-wui`가 공개된 기본 비밀번호 | 해시 교체(인덱서), API로 변경(`wazuh-wui`) | 기본값 거부, 대시보드·경보·Discord 정상 |
 | Wazuh → Discord | 경보는 생기는데 알림이 오지 않음 | 시각 값을 숫자로 바꾼 커스텀 연동 | 공격을 재현하면 알림 수신 |
 | AI 로그 분석 | 정상 명령(`ls` 등)이 "변조"로 약 40건 경보 | AI가 오탐 가능성을 제기, 패키지 검증 명령 제안 | `dpkg -V` 이상 없음, 명령 116개가 한 파일 |
 
@@ -109,6 +111,29 @@ Zabbix 컨테이너 자신을 가리키므로, Docker 네트워크의 게이트�
 알림 본문의 시각이 UTC로 표시되어(실제와 9시간 차이) 서버 컨테이너에 `TZ=Asia/Seoul`을 추가했습니다.
 사고 분석에서는 로그 시간이 일치해야 하기 때문입니다.
 
+**시각 재확인:** 한참 뒤 서버를 다시 켜서 CPU 부하를 주었더니 발생(16:25:24)과 해제(16:30:24, 5분)가 한국 시간으로 도착했습니다.
+같은 때 `/etc/passwd has been changed` 알림이 하나 더 왔는데, 파일 수정 시각(12-15)과 계정 목록을 확인해
+이번 작업과 무관한 오탐으로 판단했습니다. 6일간 꺼져 있던 Zabbix가 켜지며 처음 비교한 것으로 추정합니다(확정은 못 했습니다).
+
+### 4-1. Agent 통신 암호화(PSK)
+
+Zabbix 서버와 Agent가 평문으로 통신하고 있었습니다. 같은 서버 안이라도 키로 서로를 확인하도록 바꿨습니다.
+
+1. `openssl rand -hex 32`로 키를 만들어 파일에 저장 (소유자 `zabbix`, 권한 `600`, 키 값은 저장소와 채팅에 남기지 않음)
+2. Agent 설정에 `TLSConnect=psk`, `TLSAccept=psk`, `TLSPSKIdentity`, `TLSPSKFile` 추가
+3. 웹의 호스트 설정(Encryption)에서 양방향(Connections to host, from host)을 모두 PSK로 지정하고 같은 키 등록. `No encryption`은 해제
+
+![PSK 적용 후 호스트 상태](images/18-zabbix-psk-host.png)
+
+**검증:** 웹 화면은 ZBX 초록과 PSK 표시로 정상입니다. 암호화 없이 `zabbix_get`으로 질의하면 거절되고,
+Agent 로그에 `unencrypted connections are not allowed`가 남았습니다.
+
+![평문 접속 거부 로그](images/19-zabbix-agent-unencrypted-denied.png)
+
+처음 적용할 때는 `Connections from host`에 `No encryption`이 함께 켜져 있어 서버가 평문 수신을 허용하는 상태였습니다. 화면의 암호화 표시를 다시 보고 발견해 해제했습니다.
+
+Agent 설정만 먼저 바꾸자 서버가 평문으로 계속 접속을 시도해 이 로그가 반복되었습니다. 호스트에 키를 등록하기 전 상태입니다.
+
 ## 5. Wazuh: 보안 이벤트 탐지
 
 Zabbix가 서버의 **상태**(CPU 등)를 본다면, Wazuh는 **로그에서 공격 징후**를 찾습니다.
@@ -168,7 +193,27 @@ Wazuh Docker 구성은 `admin` 계정이 공개된 기본 비밀번호로 시작
 4. 임시 파일과 옛 설정 백업은 `shred`로 삭제, `docker-compose.yml` 권한을 `600`으로 제한
 
 **검증:** 새 비밀번호로 로그인되고, 옛 기본 비밀번호는 `Invalid username or password`로 거부됩니다.
-`kibanaserver`, `wazuh-wui`는 내부 연결용이고 `127.0.0.1`에만 열려 있어 이번에는 바꾸지 않았습니다.
+
+### 5-3a. 내부 계정 비밀번호 변경 (`kibanaserver`, `wazuh-wui`)
+
+처음에는 내부 연결용이고 `127.0.0.1`에만 열려 있어 남겨 두었다가, 기본값을 두지 않기 위해 이어서 바꿨습니다.
+두 계정은 저장 위치가 달라 방법도 다릅니다.
+
+| 계정 | 용도 | 변경 방법 |
+|---|---|---|
+| `kibanaserver` | 대시보드 → 인덱서 | 새 비밀번호의 해시를 `internal_users.yml`에 넣고 `securityadmin.sh`로 인덱서에 반영, `docker-compose.yml`의 `DASHBOARD_PASSWORD`도 같은 값으로 교체 |
+| `wazuh-wui` | 대시보드 → Wazuh API | API(`PUT /security/users/{id}`)로 변경, `docker-compose.yml`(2곳)과 대시보드 `wazuh.yml`도 같은 값으로 교체 |
+
+**겪은 문제:** `kibanaserver`를 바꾼 뒤 대시보드가 인덱서에 접속하지 못했습니다. 인덱서 로그에는
+`Authentication finally failed for kibanaserver`가 반복되었습니다. 원인을 좁힌 과정은 이렇습니다.
+- 옛 기본 비밀번호는 이미 막혀 있었고, compose에 넣은 비밀번호도 401 → 해시와 compose의 비밀번호가 서로 다름
+- 한 번 입력한 비밀번호로 해시와 compose를 스크립트가 같이 쓰도록 바꿨는데도 401
+- `internal_users.yml`은 파일 하나를 컨테이너에 마운트한 구조인데 `sed -i`는 파일을 새로 만들어 바꿔치기하므로, 실행 중인 컨테이너가 옛 파일을 보고 있었던 것으로 추정
+- 컨테이너를 `down` 후 `up`으로 다시 만들자 마운트 파일이 호스트와 일치하고, 해시 반영 후 인증 200, 대시보드 오류 0건
+
+**검증:** 새 비밀번호는 통하고 옛 기본값은 `401`로 막혔습니다. 대시보드가 새 비밀번호로 API에 연결되고
+에이전트가 Active이며, 컨테이너를 다시 만든 뒤에도 SSH 무차별 대입 경보(규칙 5712)가 Discord로 도착했습니다.
+작업 전 VM 스냅샷을 만들어 두었고, 백업 파일은 확인 후 `shred`로 삭제했습니다.
 
 ### 5-4. 경보를 Discord로 전달
 
@@ -225,6 +270,7 @@ Ubuntu 26.04는 기본 명령을 Rust로 다시 만든 패키지로 제공하는
 
 ## 배운 점
 
+- 파일 하나를 컨테이너에 마운트했다면 `sed -i`로 바꾼 뒤 컨테이너를 다시 만들어야 새 파일이 보입니다. 설정을 바꿨는데 반영되지 않을 때는 **컨테이너가 보는 파일과 호스트 파일이 같은지**부터 확인합니다.
 - 방화벽 규칙만 확인해서는 부족하고, **외부에서 직접 접속해 검증**해야 합니다.
 - 기본 설치에 포함된 서비스(Traefik, Docker 포트 매핑)가 의도하지 않은 노출을 만듭니다.
 - 설정한 뒤에는 정상 동작과 차단 동작을 모두 확인해야 합니다.
@@ -239,15 +285,15 @@ Ubuntu 26.04는 기본 명령을 Rust로 다시 만든 패키지로 제공하는
 - 공격은 내 PC에서 만든 시뮬레이션(SSH 무차별 대입 한 종류)만 검증했습니다.
 - 서버 한 대에 모든 도구를 올린 구성이라 네트워크 대역 분리(DMZ 등)는 다루지 않았습니다.
 - 디스크 문제로 Wazuh 취약점 탐지는 꺼 두었습니다.
-- Wazuh `kibanaserver`, `wazuh-wui`는 기본 비밀번호 그대로입니다 (`127.0.0.1`로만 접근 가능).
-- Zabbix 알림 시각이 한국 시간으로 나오는지는 설정 후 다시 확인하지 못했습니다.
+- 대시보드 설정 파일(`wazuh.yml`)에 `wazuh-wui` 비밀번호가 평문으로 있고 권한이 `664`입니다. 컨테이너의 읽기 권한과 맞춰야 해서 바꾸지 못했습니다(계정이 하나뿐인 VM이라 위험은 낮다고 판단).
+- Zabbix 임계값이 단순해서 Wazuh 기동 같은 일시적 CPU 부하에도 알림이 반복됩니다(지속 시간 조건 추가 필요).
 - AI 분석은 실습용 로그 약 90줄로만 해 봤고, 오탐을 줄이는 규칙 수정은 제안만 했습니다.
 
 **다음 계획**
 - [x] Wazuh를 이용한 침입 탐지 (SSH 무차별 대입)
 - [x] Wazuh `admin` 기본 비밀번호 변경
 - [x] Wazuh 경보를 Discord로 전달
-- [ ] Wazuh `kibanaserver`, `wazuh-wui` 기본 비밀번호 변경
+- [x] Wazuh `kibanaserver`, `wazuh-wui` 기본 비밀번호 변경
 - [x] AI를 활용한 로그 분석 (경보 분류와 오탐 검증)
-- [ ] Zabbix Agent 통신에 PSK 암호화 적용
+- [x] Zabbix Agent 통신에 PSK 암호화 적용
 - [ ] 웹 서비스에 HTTPS 적용
