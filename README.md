@@ -9,6 +9,7 @@ VMware에 Ubuntu 서버를 직접 구축하고, Docker · Kubernetes · Zabbix �
 |---|---|---|---|
 | SSH | 기본값은 비밀번호 로그인 허용 | 키 인증만 허용, root 접속 차단 | 비밀번호·root 접속이 거부됨 |
 | Docker | ufw에서 막은 포트가 외부에서 접속됨 | `127.0.0.1`로 바인딩 | 외부 접속 시간 초과 |
+| 웹 서비스 | HTTP 평문 통신 | 자체 서명 인증서로 HTTPS, TLS 1.2 이상만 허용 | TLS 1.3 접속, 1.1 거절 |
 | Kubernetes | 허용한 적 없는 80 포트가 응답 | 기본 포함된 Traefik 비활성화 | 외부 접속 시간 초과 |
 | Zabbix | Agent 연결 실패, 알림 시각이 UTC | 주소를 `172.30.0.1`로 변경, 시간대 설정 | CPU 경고 발생·해제 알림 수신 |
 | Zabbix Agent | Agent와 서버가 암호화 없이 통신 | PSK(사전 공유 키) 암호화 적용 | 평문 접속은 거절, PSK 연결만 정상 |
@@ -67,6 +68,31 @@ nginx 컨테이너를 실행한 뒤, Dockerfile로 직접 이미지를 빌드했
 | 조치 전 | 조치 후 |
 |---|---|
 | ![8081 노출](images/02-docker-8081-open.png) | ![8081 차단](images/03-docker-8081-blocked.png) |
+
+### 2-1. 웹 서비스에 HTTPS 적용
+
+[Dockerfile](configs/docker-web/Dockerfile) · [nginx 설정](configs/docker-web/default.conf)
+
+HTTP로만 열려 있던 nginx 컨테이너에 TLS를 적용했습니다. 도메인이 없는 실습 환경이라 자체 서명 인증서를 사용했습니다.
+
+1. `openssl`로 인증서를 생성 (SAN에 `localhost`, `127.0.0.1`), 개인 키 권한 `600`
+2. HTTP 요청은 HTTPS로 `301` 전환, TLS 1.2·1.3만 허용, 서버 버전 숨김(`server_tokens off`)
+3. 개인 키는 이미지에 넣지 않고 실행할 때 읽기 전용으로 마운트
+4. `127.0.0.1:8081`, `127.0.0.1:8444`에만 바인딩
+
+| 검증 | 결과 |
+|---|---|
+| HTTP 접속 | `301`로 HTTPS 주소 안내 |
+| 내 인증서를 지정해 접속 | `200`, 인증서 검증 통과 |
+| 협상된 버전 | TLSv1.3 |
+| TLS 1.1 접속 시도 | 서버가 `protocol version` 경고로 거절 |
+| 외부 PC에서 직접 접속 | 시간 초과 |
+
+![HTTPS 검증](images/21-web-https-verify.png)
+
+브라우저에서는 SSH 터널로 접속합니다. 자체 서명 인증서라 경고가 표시되는 것이 정상입니다.
+
+![HTTPS 접속 화면](images/20-web-https.png)
 
 ## 3. Kubernetes: 자가 복구와 불필요한 서비스 제거
 
@@ -284,6 +310,7 @@ Ubuntu 26.04는 기본 명령을 Rust로 다시 만든 패키지로 제공하는
 **한계**
 - 공격은 내 PC에서 만든 시뮬레이션(SSH 무차별 대입 한 종류)만 검증했습니다.
 - 서버 한 대에 모든 도구를 올린 구성이라 네트워크 대역 분리(DMZ 등)는 다루지 않았습니다.
+- 웹 HTTPS는 자체 서명 인증서라 브라우저가 신뢰하지 않습니다. HSTS는 설정하지 않았습니다.
 - 디스크 문제로 Wazuh 취약점 탐지는 꺼 두었습니다.
 - 대시보드 설정 파일(`wazuh.yml`)에 `wazuh-wui` 비밀번호가 평문으로 있고 권한이 `664`입니다. 컨테이너의 읽기 권한과 맞춰야 해서 바꾸지 못했습니다(계정이 하나뿐인 VM이라 위험은 낮다고 판단).
 - Zabbix 임계값이 단순해서 Wazuh 기동 같은 일시적 CPU 부하에도 알림이 반복됩니다(지속 시간 조건 추가 필요).
@@ -296,4 +323,4 @@ Ubuntu 26.04는 기본 명령을 Rust로 다시 만든 패키지로 제공하는
 - [x] Wazuh `kibanaserver`, `wazuh-wui` 기본 비밀번호 변경
 - [x] AI를 활용한 로그 분석 (경보 분류와 오탐 검증)
 - [x] Zabbix Agent 통신에 PSK 암호화 적용
-- [ ] 웹 서비스에 HTTPS 적용
+- [x] 웹 서비스에 HTTPS 적용 (자체 서명)

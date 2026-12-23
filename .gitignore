@@ -5,3 +5,5 @@ id_ed25519*
 *.vmem
 *.vmx
 *.iso
+*.key
+certs/
